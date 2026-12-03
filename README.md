@@ -189,6 +189,11 @@ python scripts/compose_bg.py --photo me.jpg --out bg1.jpg --head "0.556,0.2385,0
 python scripts/prep_art.py win --images bg1.jpg --scale 2
 ```
 
+两个容易搞反的点：
+
+- **`cy` 调大 = 人像整体上移**。窗口位置固定，人往上走，窗里反而露出更靠下的部分；`h` 调大 = 头变小。
+- **暗图要把 `--dim` 提上去**。默认 `0.78` 是给正常曝光的图压暗背景、衬出白色卡片的；夜拍或室内素材压在 0.78 会把人物糊成一团，用 `--dim 0.95~1.0`。
+
 ### 4.4 参数
 
 | 参数 | 默认 | 说明 |
