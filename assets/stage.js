@@ -56,10 +56,16 @@ window.__seek = function (ms) {
   const t = ms - i * SHOT;
   setShot(i, shot);
 
-  /* ---------- 背景：缓慢推近 ---------- */
-  const bk = clamp01(t / SHOT);
-  bgEl.style.transform = `scale(${(1.03 + 0.075 * bk).toFixed(5)}) ` +
-                         `translate3d(0, ${(-10 + 20 * bk).toFixed(2)}px, 0)`;
+  /* ---------- 背景 ----------
+     默认完全静止：照片就是照片，取景框在动、画面不跟着动。
+     想要缓慢推近（Ken Burns）就在 manifest 里设 "bgMotion": true，或用 --bg-motion。 */
+  if (M.bgMotion) {
+    const bk = clamp01(t / SHOT);
+    bgEl.style.transform = `scale(${(1.03 + 0.075 * bk).toFixed(5)}) ` +
+                           `translate3d(0, ${(-10 + 20 * bk).toFixed(2)}px, 0)`;
+  } else {
+    bgEl.style.transform = 'none';
+  }
 
   /* ---------- 卡片：弹出 / 浮动 / 震动 ---------- */
   const rot0 = (shot.rot !== undefined ? shot.rot : -6) * 2.2;   // 起手更歪
@@ -98,9 +104,10 @@ window.__seek = function (ms) {
     `translate3d(0, ${y.toFixed(2)}px, 0) rotate(${rot.toFixed(3)}deg) scale(${scale.toFixed(4)})`;
 
   /* ---------- 窗口显影 ---------- */
+  // 纯透明度溶解：显影图不缩放，否则窗内画面会有「回缩」的位移感
   const pa = clamp01((t - ART_AT) / ART_DUR);
   artEl.style.opacity = pa.toFixed(4);
-  artEl.style.transform = `scale(${(1.04 - 0.04 * easeOutCubic(pa)).toFixed(4)})`;
+  artEl.style.transform = 'none';
 
   /* ---------- 快闪 ---------- */
   let fl = 0;

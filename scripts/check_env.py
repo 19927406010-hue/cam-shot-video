@@ -97,6 +97,54 @@ def check_chrome():
             "fix": "", "blocking": False}
 
 
+def check_chrome_launch():
+    """真的起一次 headless Chrome 截张图。
+    只看「文件存在」不够：root 身份缺 --no-sandbox、缺共享库、/tmp 不可写，
+    都是文件在但起不来，跑到第 300 帧才报错最费时间。"""
+    p = mv.find_chrome()
+    if not p:
+        return {"name": "Chrome 启动", "ok": False, "detail": "跳过（没找到浏览器）",
+                "need": "", "fix": "", "blocking": False}
+
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="camprobe-"))
+    shot = tmp / "probe.png"
+    flags = mv.chrome_flags()
+    cmd = [p, "--headless=new", *flags, "--disable-gpu", "--hide-scrollbars",
+           "--window-size=80,80", f"--screenshot={shot}",
+           "--virtual-time-budget=800", "about:blank"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60,
+                           encoding="utf-8", errors="replace")
+        err = (r.stderr or "").strip().splitlines()
+    except subprocess.TimeoutExpired:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return {"name": "Chrome 启动", "ok": False, "detail": "启动超时（>60s）",
+                "need": "", "fix": "换一个 Chrome，或检查机器负载/显存", "blocking": True}
+
+    ok = shot.exists() and shot.stat().st_size > 0
+    shutil.rmtree(tmp, ignore_errors=True)
+    as_root = hasattr(os, "geteuid") and os.geteuid() == 0
+    if ok:
+        detail = "headless 截图成功" + ("，root 身份（已自动加 --no-sandbox）" if as_root else "")
+        if not flags:
+            detail += "，沙箱保留（CAMSHOT_SANDBOX=1）"
+        return {"name": "Chrome 启动", "ok": True, "detail": detail,
+                "need": "", "fix": "", "blocking": False}
+
+    tail = " | ".join([x for x in err if x.strip()][-3:])[:300]
+    hint = "root 身份必须带 --no-sandbox，本版本已默认加；若仍失败看下面的原始报错"
+    if "error while loading shared libraries" in tail or "cannot open shared object" in tail:
+        hint = "缺系统库：apt-get install -y libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libasound2"
+    elif "No space left" in tail:
+        hint = "/tmp 写满：清理磁盘或 export TMPDIR=/big/disk"
+    elif "Failed to move to new namespace" in tail or "sandbox" in tail.lower():
+        hint = "沙箱问题：去掉 CAMSHOT_SANDBOX，让脚本加 --no-sandbox"
+    return {"name": "Chrome 启动", "ok": False,
+            "detail": (tail or "退出码非 0，无输出")[:160],
+            "need": "", "fix": hint, "blocking": True}
+
+
 def check_ffmpeg():
     p = mv.find_ffmpeg()
     if not p:
@@ -114,7 +162,8 @@ def main():
     ap.add_argument("--json", action="store_true", help="只输出 JSON")
     args = ap.parse_args()
 
-    rows = [check_python(), check_pillow(), check_node(), check_chrome(), check_ffmpeg()]
+    rows = [check_python(), check_pillow(), check_node(), check_chrome(),
+            check_chrome_launch(), check_ffmpeg()]
     blocking = [r for r in rows if r["blocking"]]
     degraded = [r for r in rows if not r["ok"] and not r["blocking"]]
 

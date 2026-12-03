@@ -92,13 +92,15 @@ SKILL="$HOME/.workbuddy/skills/cam-shot-video"   # 你的安装位置
 python "$SKILL/scripts/check_env.py"
 ```
 
-五项逐条体检（Python / Pillow / Node / Chrome / ffmpeg），每项给出版本与路径，缺什么直接给出补法；退出码 1 表示有阻塞项。缺依赖就先装：
+六项逐条体检（Python / Pillow / Node / Chrome / **Chrome 能否真启动** / ffmpeg），每项给出版本与路径，缺什么直接给出补法；退出码 1 表示有阻塞项。缺依赖就先装：
 
 ```bash
 pip install -r "$SKILL/requirements.txt"     # 等价于 pip install pillow imageio-ffmpeg
 ```
 
 Chrome/Edge、ffmpeg 脚本会自动找；找不到再设 `CHROME_PATH` / `FFMPEG_PATH`。
+
+**「Chrome 启动」这一项别跳过**：它真的起一次 headless 截一张图。只看文件存不存在不够——在 root 身份（Docker / CI / 云端 agent 沙箱）下，Chrome 缺 `--no-sandbox` 会直接退出，表现是渲染卡在「DevTools 未就绪」，很难看出真因。本项目的脚本默认已加 `--no-sandbox --disable-setuid-sandbox`；要保留沙箱设 `CAMSHOT_SANDBOX=1`。
 
 ### Step 1 · 收图并定序
 
@@ -267,8 +269,10 @@ for t in 1.2 1.6 3.0; do "$FF" -hide_banner -loglevel error -ss $t -i cam-shot.m
 | 卡片入场 | 0.80 → 1.00 缩放，`easeOutBack`（过冲回弹，不是线性） |
 | 手持微晃 | ±0.55° 旋转 + ±7px 位移，4.2s 周期 |
 | 快门震动 | 1.7° 衰减正弦，340ms |
-| 背景推近 | 1.03 → 1.105，整镜线性 |
-| 显影 | 透明度 0→1，同时 1.04 → 1.00 微推 |
+| 背景 | **完全静止**（`transform: none`）。要缓慢推近才加 `--bg-motion`，1.03 → 1.105 整镜线性 |
+| 显影 | 纯透明度 0→1 整窗溶解，**显影图不缩放**（一缩放就变成「画面在动」） |
+
+**只有卡片能动，照片不能动。** 底图推近（Ken Burns）在短视频里很常见，但这个玩法不适用：窗内外是同一处取景，底图一缩放，窗口就因为卡片位移而露出对不上的边缘，观众会看出「照片被人推了一下」。默认静止是刻意的。
 
 ## 7. 效果约束
 
@@ -286,6 +290,7 @@ for t in 1.2 1.6 3.0; do "$FF" -hide_banner -loglevel error -ss $t -i cam-shot.m
 - 显影必须是**四边同时溶解**。做成从中心扩散、左右擦除、或"显影液下淌"都不像原片
 - **不要加满屏白闪**。原片逐帧测亮度是 87→101 平滑上升，画面变亮是纸底本身造成的。`FLASH_MAX` 上限 0.2
 - `ART_DUR` 调大不会"更柔和"，只会拖沓。这是最容易判错的参数
+- **底图逐帧完全静止**。同一镜里隔 1 秒取两帧，裁掉卡片区域后逐像素差必须为 0；有差值就说明开了 `--bg-motion`。同理显影只做透明度，不给 `.art` 加 scale——0.4 秒的 4% 回缩在 12 秒片子里非常显眼
 
 ### 几何一致性
 
@@ -338,6 +343,10 @@ for t in 1.2 1.6 3.0; do "$FF" -hide_banner -loglevel error -ss $t -i cam-shot.m
 | 快门声比画面晚半拍 | `SHUTTER_MS` 和 `SHUTTER` 不一致 | 两处改成同一个值 |
 | `页面未就绪（素材加载失败）` | manifest 路径不对 / 图太大 / 文件名含空格 | 先缩到 2000px 内，文件名改 ASCII |
 | 没有生成任何帧 | Node < 22（无内置 WebSocket） | 升级 Node，自动降级到慢速模式（慢 5~10 倍） |
+| `Chrome DevTools 未就绪（进程已退出，exit=1）` | **root 身份下 Chrome 拒绝启动**（Docker / CI / 云端 agent 沙箱） | 本版已默认加 `--no-sandbox --disable-setuid-sandbox`；确认没设 `CAMSHOT_SANDBOX=1`，并把脚本更新到最新 |
+| `error while loading shared libraries: libnss3.so` | 容器里缺 Chrome 运行库 | `apt-get install -y libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libasound2` |
+| 底图在缓慢放大 / 上下漂 | 开了 `--bg-motion` | 去掉该参数，默认静止 |
+| 显影那 0.4 秒画面"缩"了一下 | 旧版给 `.art` 加了 1.04→1.00 微推 | 已去掉；显影只做透明度 |
 | 报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 复跑时旧 `build/frames` 有 >50 个文件 | **换个新的 `--build` 目录**（如 `build_A2`），不要去删 |
 | 成片偏色 | 播放器不按 bt709 解 | 脚本已写死 bt709 有限范围；换播放器验证 |
 | 找得到 Chrome 却渲染失败 | 路径含中文/空格 | `--chrome "路径"` 显式指定 |
@@ -383,6 +392,8 @@ cam-shot-video/
 | Node ≥ 22 | 驱动 CDP | 没有则降级为"每帧起一次 Chrome"，慢 5~10 倍 |
 | ffmpeg | 编码 | 优先 `imageio_ffmpeg` 自带，其次 PATH，最后 `FFMPEG_PATH` |
 | Pillow | 裁图、兜底描边 | `pip install pillow` |
+
+Chrome 在 **root 身份**下（Docker / CI / 云端 agent 沙箱）必须带 `--no-sandbox`，否则启动即退出。`render_frames.mjs` 与慢速兜底路径都已默认带上；本机要恢复沙箱设 `CAMSHOT_SANDBOX=1`。
 
 ### 原理
 

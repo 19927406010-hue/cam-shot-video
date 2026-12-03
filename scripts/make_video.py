@@ -89,23 +89,43 @@ def find_node():
 
 
 def find_chrome():
-    env = os.environ.get("CHROME_PATH")
-    if env and Path(env).exists():
-        return env
+    for key in ("CHROME_PATH", "CHROME_BIN"):
+        env = os.environ.get(key)
+        if env and Path(env).exists():
+            return env
+    local = os.environ.get("LOCALAPPDATA", "")
     cands = [
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        os.path.join(local, "Google", "Chrome", "Application", "chrome.exe") if local else "",
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        # Linux：root 容器 / CI 里的常见位置
         "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/opt/google/chrome/chrome",
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
+        "/usr/lib/chromium/chromium",
+        "/usr/lib/chromium-browser/chromium-browser",
+        "/snap/bin/chromium",
     ]
     for p in cands:
-        if Path(p).exists():
+        if p and Path(p).exists():
             return p
     return None
+
+
+def chrome_flags():
+    """root 身份下 Chrome 必须带 --no-sandbox，否则直接退出。
+    容器 / CI / 云端 agent 沙箱基本都是 root，所以默认加上；
+    本机想保留沙箱就设 CAMSHOT_SANDBOX=1。"""
+    if os.environ.get("CAMSHOT_SANDBOX") == "1":
+        return []
+    return ["--no-sandbox", "--disable-setuid-sandbox"]
 
 
 # --------------------------------------------------------------------------
@@ -197,7 +217,8 @@ def render_slow(chrome, build_dir: Path, frames_dir: Path, fps: int, total_ms: i
         t = f * 1000 / fps
         out = frames_dir / f"frame_{f:05d}.jpg"
         cmd = [
-            chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+            chrome, "--headless=new", *chrome_flags(), "--disable-gpu",
+            "--hide-scrollbars",
             "--window-size=1080,1920", "--force-device-scale-factor=1",
             f"--screenshot={out}", "--virtual-time-budget=1200",
             f"file://{(build_dir / 'stage.html').as_posix()}?t={t:.0f}",
@@ -269,6 +290,8 @@ def main():
     ap.add_argument("--out", default="cam-shot.mp4", help="输出 mp4 路径")
     ap.add_argument("--title", default="2026 高光时刻", help="相机上的文字")
     ap.add_argument("--shot-ms", type=int, default=4000, help="每个镜头时长(ms)，默认 4000")
+    ap.add_argument("--bg-motion", action="store_true",
+                    help="底图缓慢推近（Ken Burns）。默认关闭：底图完全静止，只有相机卡片在动")
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--rot", default=None, help="每个镜头倾角，逗号分隔，如 -7,5,-4")
     ap.add_argument("--audio", default=None, help="背景音乐文件（自带声音会覆盖快门声）")
@@ -339,6 +362,7 @@ def main():
         "shotMs": args.shot_ms,
         "fps": args.fps,
         "width": W, "height": H,
+        "bgMotion": bool(args.bg_motion),
         "shots": shots,
     }
     (build / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), "utf-8")

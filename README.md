@@ -14,7 +14,7 @@
 git clone https://github.com/19927406010-hue/cam-shot-video.git
 cd cam-shot-video
 pip install -r requirements.txt
-python scripts/check_env.py                 # 五项依赖体检，缺什么会告诉你补法
+python scripts/check_env.py                 # 六项依赖体检（含 Chrome 能否真启动），缺什么会告诉你补法
 
 # 用自带的示例素材跑一遍（不是真人，纯程序绘制的日落/夜城/森林）
 python scripts/make_video.py \
@@ -43,6 +43,8 @@ python scripts/make_video.py \
 | 1.89 – 4.00s | 定住看画，然后硬切下一镜 |
 
 **爽感来自后半段那 2 秒静止**——不是靠更多动效，而是靠「拍到了」这件事被确认。
+
+**底图一动不动。** 整支片子里只有相机卡片在弹入、微晃、快门震动；照片本身不推近、不漂移。这不是偷懒：窗内外是同一处取景，底图一缩放，观众就能看出「照片被人推了一下」，镂空感立刻破功。需要 Ken Burns 才加 `--bg-motion`。
 
 ### 为什么成立：不是给照片套框，是真镂空
 
@@ -111,10 +113,10 @@ python scripts/prep_art.py win --images me.jpg --scale 2
 ```bash
 pip install -r requirements.txt        # Pillow + imageio-ffmpeg（自带 ffmpeg，免去单独安装）
 node -v                                # 必须 ≥ 22，否则没有内置 WebSocket
-python scripts/check_env.py            # 五项依赖逐条体检，缺什么直接告诉你补法
+python scripts/check_env.py            # 六项依赖逐条体检，缺什么直接告诉你补法
 ```
 
-`check_env.py` 会检查 Python / Pillow / Node / Chrome / ffmpeg，逐条给出版本与路径，退出码 1 表示有阻塞项：
+`check_env.py` 会检查 Python / Pillow / Node / Chrome / **Chrome 能否真正启动** / ffmpeg，逐条给出版本与路径，退出码 1 表示有阻塞项：
 
 ```
 环境自检  cam-shot-video
@@ -204,6 +206,7 @@ python scripts/prep_art.py win --images bg1.jpg --scale 2
 | `--build` | 临时目录 | 保留中间产物；**复跑请换新目录** |
 | `--fps` | 30 | 帧率 |
 | `--shot-ms` | 4000 | 每镜时长（毫秒），3 镜 × 4000 = 12 秒 |
+| `--bg-motion` | **关** | 底图缓慢推近（Ken Burns）。默认关：底图完全静止，只有相机卡片动 |
 | `--title` | `2026 高光时刻` | 卡片上印的文字（超 9 字自动缩字号） |
 | `--rot` | `-7,5,-4` | 每镜倾角，逗号分隔，不足会循环 |
 | `--audio` | — | 背景音乐；传入后会盖掉快门声 |
@@ -244,7 +247,7 @@ cam-shot-video/
 │   └── stage.js                  时间轴 → 样式的纯函数（__seek(ms)）
 ├── scripts/
 │   ├── make_video.py             主入口：素材 → 渲染 → 编码
-│   ├── check_env.py              环境自检（五项依赖逐条体检）
+│   ├── check_env.py              环境自检（六项，含 Chrome 启动实测）
 │   ├── prep_art.py               图生图前后处理（裁窗 / 补 3:2 / 裁回 / 看窗口）
 │   ├── compose_bg.py             竖版人像摆进取景窗 + 背景补全
 │   ├── make_docs.py              生成 README 的预览图与分镜图
@@ -297,6 +300,12 @@ JPEG 序列帧是全彩域，编码时显式转 `out_color_matrix=bt709:out_rang
 
 **滤镜能代替 AI 手绘吗？**
 不能。试过 posterize、调色板量化、DoG 描边，前两种会把照片搞成脏色块。兜底方案是「保留原色 + 只叠一层勾线」，干净但不等于漫画感。
+
+**在 Docker / 云端 agent 里跑，卡在「Chrome DevTools 未就绪」？**
+root 身份下 Chrome 会拒绝启动——它依赖的沙箱机制在 root 下不安全，进程直接 exit，调试端口根本不开。加 `--no-sandbox` 即可。本仓库的 `render_frames.mjs` 和慢速兜底路径已默认带上，本机想保留沙箱设 `CAMSHOT_SANDBOX=1`。如果还失败，`check_env.py` 会打出 Chrome 的原始 stderr，常见是缺 `libnss3` 等运行库。
+
+**底图为什么不动？能推近吗？**
+默认静止，要推近加 `--bg-motion`。但一般不建议：窗内外是同一处取景，底图缩放会让窗缘露出对不上的内容，镂空感会在那一瞬间消失。
 
 **换个卡片比例要注意什么？**
 `assets/stage.css` 的 `.win` 四个百分比、`scripts/make_video.py` 的 `WIN_BOX`、`scripts/compose_bg.py` 的取景窗位置，三处必须同步改，否则窗内外会错位。

@@ -80,16 +80,36 @@ function findChrome(explicit) {
   const cands = [
     explicit,
     process.env.CHROME_PATH,
+    process.env.CHROME_BIN,
+    // Windows
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe'),
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    // macOS
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    // Linux（root 容器里常见的几种装法）
     '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/opt/google/chrome/chrome',
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
+    '/usr/lib/chromium/chromium',
+    '/usr/lib/chromium-browser/chromium-browser',
+    '/snap/bin/chromium',
+    // Playwright / Puppeteer 自带的 headless shell
+    '/root/.cache/ms-playwright/chromium_headless_shell-*/chrome-linux/headless_shell',
   ].filter(Boolean);
-  return cands.find((p) => existsSync(p));
+  return cands.find((p) => !p.includes('*') && existsSync(p));
 }
+
+/* Chrome 在 root 身份下不加 --no-sandbox 会直接 exit，
+   容器 / CI / 云端 agent 沙箱基本都是 root，所以默认加上。
+   要在本机保留沙箱：CAMSHOT_SANDBOX=1 */
+const KEEP_SANDBOX = process.env.CAMSHOT_SANDBOX === '1';
 
 /* ---------- 极简 CDP 客户端 ---------- */
 class CDP {
@@ -154,6 +174,7 @@ async function main() {
 
   const proc = spawn(chrome, [
     '--headless=new',
+    ...(KEEP_SANDBOX ? [] : ['--no-sandbox', '--disable-setuid-sandbox']),
     '--hide-scrollbars',
     '--mute-audio',
     '--no-first-run',
@@ -167,7 +188,13 @@ async function main() {
     `--user-data-dir=${profile}`,
     `--remote-debugging-port=${devPort}`,
     'about:blank',
-  ], { stdio: 'ignore' });
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+  // 收 Chrome 的 stderr：起不来时要把真实原因带出去，而不是只说「DevTools 未就绪」
+  let chromeErr = '';
+  proc.stderr.on('data', (b) => { chromeErr = (chromeErr + b.toString()).slice(-2000); });
+  let exited = null;
+  proc.on('exit', (code) => { exited = code; });
 
   let cdp = null;
   try {
@@ -180,7 +207,16 @@ async function main() {
       } catch { /* 还没起来 */ }
       await sleep(250);
     }
-    if (!ver) throw new Error('Chrome DevTools 未就绪');
+    if (!ver) {
+      const tail = chromeErr.trim().split('\n').filter(Boolean).slice(-3).join(' | ');
+      throw new Error(
+        'Chrome DevTools 未就绪' +
+        (exited !== null ? `（进程已退出，exit=${exited}）` : '（进程活着但没开调试端口）') +
+        (tail ? `：${tail}` : '') +
+        '。常见原因：root 身份需要 --no-sandbox（本脚本默认已加，检查是否设了 CAMSHOT_SANDBOX=1）、' +
+        'Chrome 版本过旧不支持 headless=new、或 /tmp 不可写'
+      );
+    }
 
     cdp = await connect(ver.webSocketDebuggerUrl);
 
