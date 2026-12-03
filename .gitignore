@@ -5,6 +5,9 @@ frames/
 *.mp4
 *.wav
 
+# 但演示成片要进仓库（README 里直接可看）
+!examples/demo.mp4
+
 # 用户素材（避免误传真人照片）
 photos_in/
 gen_src/
