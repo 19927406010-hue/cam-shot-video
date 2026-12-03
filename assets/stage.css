@@ -1,0 +1,122 @@
+/* 逐帧渲染专用样式：所有运动都由 stage.js 用 __seek(ms) 直接写 transform，
+   这里不写任何 transition / animation —— 否则截帧会重叠两次动画。 */
+
+*{ margin:0; padding:0; box-sizing:border-box; }
+
+html,body{
+  width:100%;
+  height:100%;
+  overflow:hidden;
+  background:#000;
+  font-family:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+
+#stage{
+  position:relative;
+  width:1080px;
+  height:1920px;
+  overflow:hidden;
+  background:#0a0906;
+}
+
+/* ---------- 背景 ---------- */
+.bg{
+  position:absolute;
+  inset:0;
+  background-size:cover;
+  background-position:center;
+  background-repeat:no-repeat;
+  transform-origin:50% 48%;
+  will-change:transform;
+}
+.bg-shade{
+  position:absolute;
+  inset:0;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(0,0,0,.26), rgba(0,0,0,0) 55%),
+    linear-gradient(180deg, rgba(20,10,0,.08), rgba(0,0,0,.16));
+  pointer-events:none;
+}
+
+/* ---------- 相机卡片 ---------- */
+.card{
+  position:absolute;
+  left:50%;
+  top:50%;
+  width:84%;
+  aspect-ratio:1000/980;
+  margin-left:-42%;
+  margin-top:calc(-42% * 980 / 1000);
+  transform-origin:50% 50%;
+  will-change:transform,opacity;
+}
+.card-inner{
+  position:absolute;
+  inset:0;
+  transform-origin:50% 50%;
+}
+.cam{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  display:block;
+  overflow:visible;
+}
+
+/* 取景窗：与 SVG 里 mask 挖的洞严格对齐（x86 y336 w650 h545，viewBox 1000x980）*/
+.win{
+  position:absolute;
+  left:8.6%;
+  top:34.286%;
+  width:65%;
+  height:55.612%;
+  border-radius:8% / 9.54%;
+  overflow:hidden;
+}
+.win .art{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  opacity:0;
+  transform:scale(1.08);
+  will-change:opacity,transform;
+}
+/* art 缺省时（没出手绘版）用滤镜把实拍压成漫画感，兜底方案 */
+.win .art.is-filtered{
+  filter:contrast(1.22) saturate(1.18) brightness(1.03);
+}
+.win-light{
+  position:absolute;
+  inset:0;
+  background:linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,0) 42%);
+  mix-blend-mode:screen;
+  pointer-events:none;
+}
+
+/* ---------- 闪光 / 颗粒 / 暗角 ---------- */
+.flash{
+  position:absolute;
+  inset:0;
+  background:#fff;
+  opacity:0;
+  pointer-events:none;
+}
+.grain{
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  opacity:.10;
+  mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3'/></filter><rect width='180' height='180' filter='url(%23n)' opacity='.9'/></svg>");
+  background-size:180px 180px;
+}
+.vignette{
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:radial-gradient(115% 78% at 50% 48%, rgba(0,0,0,0) 52%, rgba(0,0,0,.42) 100%);
+}
