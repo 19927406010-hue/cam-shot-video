@@ -89,8 +89,13 @@ SKILL="$HOME/.workbuddy/skills/cam-shot-video"   # 你的安装位置
 ### Step 0 · 环境自检（只做一次）
 
 ```bash
-python -c "import PIL; print('pillow', PIL.__version__)"
-node -v            # 需要 ≥22（自带 WebSocket）
+python "$SKILL/scripts/check_env.py"
+```
+
+五项逐条体检（Python / Pillow / Node / Chrome / ffmpeg），每项给出版本与路径，缺什么直接给出补法；退出码 1 表示有阻塞项。缺依赖就先装：
+
+```bash
+pip install -r "$SKILL/requirements.txt"     # 等价于 pip install pillow imageio-ffmpeg
 ```
 
 Chrome/Edge、ffmpeg 脚本会自动找；找不到再设 `CHROME_PATH` / `FFMPEG_PATH`。
@@ -108,10 +113,10 @@ python -c "from PIL import Image; [print(f, Image.open(f).size) for f in ['p1.jp
 取景窗在画面纵向 **42.7%~68.4%**（中心 55.6%）。这个位置决定了照片能不能直接用。裁一张自检图：
 
 ```bash
-python -c "from PIL import Image; Image.open('p1.jpg').crop((164,820,754,1314)).save('win1.jpg')"
+python "$SKILL/scripts/prep_art.py" win --images p1.jpg --outdir winchk --scale 2
 ```
 
-打开 `win1.jpg` 对照：
+打开 `winchk/1_win.jpg` 对照（命名按传入顺序递增）：
 
 | 窗里是什么 | 走哪条 | 原因 |
 |---|---|---|
@@ -131,7 +136,7 @@ python "$SKILL/scripts/compose_bg.py" --photo p1.jpg --out bg1.jpg --head 0.556,
 `--head cx,cy,h` 是头部在**原图**里的相对位置：`cx` 脸中线，`cy` 头顶到下巴的中点，`h` 头顶到下巴高度 ÷ 图高。估不准就给 `0.5,0.30,0.45`，然后复检：
 
 ```bash
-python -c "from PIL import Image; Image.open('bg1.jpg').crop((164,820,754,1314)).save('win1.jpg')"
+python "$SKILL/scripts/prep_art.py" win --images bg1.jpg --outdir winchk --scale 2
 ```
 
 窗里偏上（看到额头）→ 调大 `cy`；偏下（看到脖子）→ 调小 `cy`；脸太大/太小 → 调 `--target-head`（默认 430）。
@@ -144,14 +149,24 @@ A 模式的三张图直接作为 `--images` 传入，跳过这一步。
 
 ### Step 4 · 生成显影图（决定像不像原片）
 
-**这一步不做，就只是"照片外面套了个相机框"。** 对每张底图做一次图生图：
+**这一步不做，就只是"照片外面套了个相机框"。** 对每张底图做一次图生图，前后处理各一条命令：
 
-1. 从底图裁取景窗那块 `(164,820,590,494)`
-2. 向外补到 3:2 → **1536×1024**（横向），记下窗口在画布里的矩形
-3. 喂 `ImageGen`，`input_fidelity=high`
-4. 按记录的矩形裁回 ≈1.19:1，存成 `art1.jpg art2.jpg art3.jpg`
+```bash
+# 1) 裁出取景窗那一块，左右各补 75px 凑成 3:2（1536×1024 横向）
+python "$SKILL/scripts/prep_art.py" crop --images bg1.jpg bg2.jpg bg3.jpg --outdir gen_src
+
+# 2) 逐张喂 ImageGen，input_fidelity=high（提示词见 references/imagegen-prompt.md）
+#    生成结果存成 gen/1.jpg gen/2.jpg gen/3.jpg
+
+# 3) 裁回取景窗比例 1.19:1（1180×988），产物即 --art
+python "$SKILL/scripts/prep_art.py" back --images gen/1.jpg gen/2.jpg gen/3.jpg --outdir art
+```
+
+`back` 自动识别：3:2 就居中裁掉补边（左右各 157px），已是 1.19:1 就直接缩放，其他比例按 cover 兜底。**顺序必须和 `--images` 一致**：`art/1.jpg` 对应第一张。
 
 为什么喂窗口裁图而不是整张原图：**让模型不需要判断"画面哪部分是重点"**。喂整图它会自己重新构图，裁回窗口就错位。
+
+验收：`art/1.jpg` 和 `winchk/1_win.jpg` 构图要对得上（主体位置、朝向、大小），但**不需要像素级对齐**——它只出现在挖好的洞里，错位被蒙版吃掉。
 
 参数、提示词、fidelity 取值、验收标准见 `references/imagegen-prompt.md`。
 
@@ -335,17 +350,24 @@ for t in 1.2 1.6 3.0; do "$FF" -hide_banner -loglevel error -ss $t -i cam-shot.m
 ```
 cam-shot-video/
 ├── SKILL.md                 本文件
+├── requirements.txt         Pillow + imageio-ffmpeg
 ├── assets/
 │   ├── stage.html           舞台 DOM（底图 / 显影层 / 卡片 SVG）
 │   ├── stage.css            卡片与窗口几何、装饰样式
 │   └── stage.js             确定性时间轴：window.__seek(ms)
 ├── scripts/
 │   ├── make_video.py        主入口：素材处理 → 调渲染 → 合成音频 → ffmpeg 编码
+│   ├── check_env.py         环境自检：Python/Pillow/Node/Chrome/ffmpeg 五项
+│   ├── prep_art.py          图生图前后处理：crop（裁窗补 3:2）/ back（裁回 1.19:1）/ win（看窗口）
 │   ├── compose_bg.py        人像 → 1080×1920 竖屏底图（头部对准取景窗）
+│   ├── make_docs.py         生成 README 的预览图与分镜图
+│   ├── install.sh           装成 WorkBuddy / CodeBuddy Skill
 │   └── render_frames.mjs    无头 Chrome 逐帧截图（CDP，零依赖）
 └── references/
     └── imagegen-prompt.md   图生图提示词、参数、验收标准
 ```
+
+调用顺序：`check_env` → `compose_bg`（仅 B 模式）→ `prep_art win` 复检 → `prep_art crop` → 图生图 → `prep_art back` → `make_video`。
 
 ### 环境依赖
 

@@ -1,0 +1,12 @@
+# cam-shot-video Python 依赖
+#   pip install -r requirements.txt
+#
+# Node.js 不在这里（不是 Python 包），需要 ≥ 22 才有内置 WebSocket：
+#   https://nodejs.org/
+# Chrome / Edge 用系统已装的即可，找不到时设 CHROME_PATH。
+
+Pillow>=9.0
+
+# ffmpeg 的可移植发行版。装了就优先用它自带的 ffmpeg，
+# 不必再单独安装系统级 ffmpeg；不装则回退到 PATH 里的 ffmpeg。
+imageio-ffmpeg>=0.4.9

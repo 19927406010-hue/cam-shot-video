@@ -10,6 +10,21 @@
 
 一个 WorkBuddy / CodeBuddy Skill，核心脚本也可以当普通命令行工具单独跑（Python + Node，无前端构建、无 npm 依赖、无云服务）。
 
+```bash
+git clone https://github.com/19927406010-hue/cam-shot-video.git
+cd cam-shot-video
+pip install -r requirements.txt
+python scripts/check_env.py                 # 五项依赖体检，缺什么会告诉你补法
+
+# 用自带的示例素材跑一遍（不是真人，纯程序绘制的日落/夜城/森林）
+python scripts/make_video.py \
+  --images examples/assets/1_photo.jpg examples/assets/2_photo.jpg examples/assets/3_photo.jpg \
+  --art    examples/assets/1_art.jpg   examples/assets/2_art.jpg   examples/assets/3_art.jpg \
+  --out demo.mp4
+```
+
+换成自己的照片就把 `--images` / `--art` 指向本地文件，其余不动。
+
 ---
 
 ## 1. 玩法
@@ -64,8 +79,8 @@
 自检一条命令：
 
 ```bash
-# 把照片按 9:16 铺满后，看看取景窗里到底是什么
-python -c "from PIL import Image; im=Image.open('me.jpg').convert('RGB'); w,h=im.size; s=max(1080/w,1920/h); im=im.resize((round(w*s),round(h*s))); l=(im.width-1080)//2; t=(im.height-1920)//2; im.crop((l+164,t+820,l+754,t+1314)).save('win.jpg')"
+python scripts/prep_art.py win --images me.jpg --scale 2
+# → art_out/1_win.jpg，就是 1.45s 后窗里会出现的那块画面
 ```
 
 窗里是肩膀或空白，就走 `scripts/compose_bg.py` 重排构图（见 4.3）。
@@ -94,8 +109,23 @@ python -c "from PIL import Image; im=Image.open('me.jpg').convert('RGB'); w,h=im
 | ffmpeg | 任意近代版本 | 编码成 mp4 |
 
 ```bash
-pip install pillow imageio-ffmpeg     # imageio-ffmpeg 可选，装了就不用单独装 ffmpeg
+pip install -r requirements.txt        # Pillow + imageio-ffmpeg（自带 ffmpeg，免去单独安装）
 node -v                                # 必须 ≥ 22，否则没有内置 WebSocket
+python scripts/check_env.py            # 五项依赖逐条体检，缺什么直接告诉你补法
+```
+
+`check_env.py` 会检查 Python / Pillow / Node / Chrome / ffmpeg，逐条给出版本与路径，退出码 1 表示有阻塞项：
+
+```
+环境自检  cam-shot-video
+──────────────────────────────────────────────────────────────
+[OK  ] Python         3.12.8
+[OK  ] Pillow         11.0.0
+[OK  ] Node.js        v22.12.0  (C:\Program Files\nodejs\node.exe)
+[OK  ] Chrome / Edge  C:\Program Files\Google\Chrome\Application\chrome.exe
+[OK  ] ffmpeg         ffmpeg version 7.0.2  (…/imageio_ffmpeg/binaries/ffmpeg-win64.exe)
+──────────────────────────────────────────────────────────────
+全部就绪，直接跑：python scripts/make_video.py --images a.jpg b.jpg c.jpg --out out.mp4
 ```
 
 自动探测顺序：`ffmpeg` 先找 `imageio-ffmpeg` 自带的，再找 `PATH`；浏览器按 Chrome → Edge 依次找 Windows / macOS / Linux 的默认路径。
@@ -125,14 +155,24 @@ python scripts/make_video.py \
 
 ### 4.2 带 AI 手绘
 
+喂给模型的不该是整张 9:16 照片，而是**取景窗那一块**（补成 3:2）。整帧丢进去，模型会把脸画在画面正中，缩放裁切后窗里只剩半个下巴。这个换算交给 `prep_art.py`：
+
 ```bash
-# 1) 每张图单独跑一次图生图，得到 art1/2/3（参数见 references/imagegen-prompt.md）
-# 2) 渲染
+# 1) 裁出窗口区域并补到 3:2（1536×1024）→ art_src/1.jpg 2.jpg 3.jpg
+python scripts/prep_art.py crop --images a.jpg b.jpg c.jpg --outdir art_src
+
+# 2) 逐张跑图生图（提示词见 references/imagegen-prompt.md），结果放 gen/，
+#    再裁回窗口比例 1.19:1（1180×988）
+python scripts/prep_art.py back --images gen/1.jpg gen/2.jpg gen/3.jpg --outdir art
+
+# 3) 渲染
 python scripts/make_video.py \
   --images a.jpg b.jpg c.jpg \
-  --art art/art1.jpg art/art2.jpg art/art3.jpg \
+  --art art/1.jpg art/2.jpg art/3.jpg \
   --out cam-shot.mp4
 ```
+
+两个子命令都吃任意比例的输入：`crop` 先按 9:16 铺满再裁窗（窗口 1.19:1 比 3:2 瘦，左右各补 75px 凑数）；`back` 认出 3:2 就居中裁掉补边，已是 1.19:1 就直接缩放，其余比例按 cover 兜底。
 
 ### 4.3 竖版人像：先把人摆进取景窗
 
@@ -146,7 +186,7 @@ python scripts/compose_bg.py --photo me.jpg --out bg1.jpg --head "0.556,0.2385,0
 生成后必须裁一次窗口确认是脸：
 
 ```bash
-python -c "from PIL import Image; Image.open('bg1.jpg').crop((164,820,754,1314)).save('win.jpg')"
+python scripts/prep_art.py win --images bg1.jpg --scale 2
 ```
 
 ### 4.4 参数
@@ -176,25 +216,59 @@ python scripts/make_video.py \
   --out examples/demo.mp4
 ```
 
+### 4.6 复现文档图
+
+README 里的 `docs/preview.jpg`（同一镜的三个阶段）和 `docs/storyboard.jpg`（三镜分镜）都是脚本产物，改完样式可以直接重新生成：
+
+```bash
+python scripts/make_docs.py                       # 从 examples/demo.mp4 抽帧拼图
+python scripts/make_docs.py --video out.mp4 --outdocs docs
+```
+
+时间点取自实际成片：0–0.55s 还没出现卡片、1.45s 按快门、1.85s 显影结束，所以三阶段取 1.30 / 1.68 / 3.20s；分镜取每镜起点 + 3.2s（显影已定住）。换了 `--shot-ms` 要同步改 `--shot-ms` 参数。
+
 ## 5. 目录结构
 
 ```
 cam-shot-video/
 ├── SKILL.md                      完整 Skill 文档（触发条件、视觉规范、13 条排错表）
+├── requirements.txt              Pillow + imageio-ffmpeg
 ├── assets/                       渲染模板
 │   ├── stage.html                DOM 骨架
 │   ├── stage.css                 卡片与取景窗几何
 │   └── stage.js                  时间轴 → 样式的纯函数（__seek(ms)）
 ├── scripts/
 │   ├── make_video.py             主入口：素材 → 渲染 → 编码
-│   ├── render_frames.mjs         CDP 逐帧截图（零依赖）
-│   └── compose_bg.py             竖版人像摆进取景窗 + 背景补全
+│   ├── check_env.py              环境自检（五项依赖逐条体检）
+│   ├── prep_art.py               图生图前后处理（裁窗 / 补 3:2 / 裁回 / 看窗口）
+│   ├── compose_bg.py             竖版人像摆进取景窗 + 背景补全
+│   ├── make_docs.py              生成 README 的预览图与分镜图
+│   ├── install.sh                装成 WorkBuddy / CodeBuddy Skill
+│   └── render_frames.mjs         CDP 逐帧截图（零依赖）
 ├── examples/
 │   ├── gen_demo_assets.py        生成演示场景（无真人素材）
-│   └── assets/                   演示用图
+│   ├── assets/                   演示用图（photo / art 各 3 张）
+│   └── demo.mp4                  12 秒演示成片
 ├── references/
 │   └── imagegen-prompt.md        图生图提示词与参数
-└── docs/preview.jpg              效果示例
+└── docs/
+    ├── preview.jpg               一镜三阶段（取景 / 显影中 / 完成）
+    └── storyboard.jpg            三镜分镜对照
+```
+
+脚本之间的关系：
+
+```
+check_env.py      体检 → 缺依赖就去装
+      │
+      ▼
+prep_art.py crop  ──► 图生图 ──►  prep_art.py back  ─┐
+      │                                              │
+      │（人像构图不对时）                              ▼
+compose_bg.py ──► prep_art.py win（确认窗里是脸）──► make_video.py ──► mp4
+                                                         │
+                                                         ▼
+                                                  make_docs.py（文档图）
 ```
 
 几何常数分布在三处，改卡片比例时必须同步：`assets/stage.css` 的 `.win` 四个百分比、`scripts/make_video.py` 的 `WIN_BOX`、`scripts/compose_bg.py` 的取景窗位置。
@@ -224,7 +298,16 @@ JPEG 序列帧是全彩域，编码时显式转 `out_color_matrix=bt709:out_rang
 
 ## 7. 作为 WorkBuddy / CodeBuddy Skill 安装
 
-整个目录放进 `~/.workbuddy/skills/cam-shot-video/`，新开一个对话即可在技能列表里看到。`SKILL.md` 的 frontmatter 已符合 Skill 规范。
+```bash
+bash scripts/install.sh                 # 复制到 ~/.workbuddy/skills/cam-shot-video
+bash scripts/install.sh --link          # 建软链（改代码即时生效，适合改模板）
+bash scripts/install.sh --target ~/.claude/skills   # 装到别处
+bash scripts/install.sh --force         # 覆盖同名 skill
+```
+
+脚本只带运行需要的文件（`SKILL.md` `assets/` `scripts/` `references/`），不会把 `.git` 和示例素材一起塞进去。装完**新开一个对话**，技能列表里才会出现——当前会话不会热加载。
+
+手工安装也行：把整个目录放进 `~/.workbuddy/skills/cam-shot-video/`。`SKILL.md` 的 frontmatter 已符合 Skill 规范。
 
 ## 8. 许可
 

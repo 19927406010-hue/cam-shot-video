@@ -15,6 +15,12 @@ bgs/
 arts/
 demo/
 out/
+# prep_art.py / compose_bg.py 的默认输出目录
+art_src/
+art_out/
+gen/
+art/
+winchk/
 
 # Python
 __pycache__/
